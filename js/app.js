@@ -1,8 +1,9 @@
-/* Photo Magic Tool — UI, state and orchestration.
-   Processing runs in js/worker.js (Web Worker + OffscreenCanvas) when
-   available, otherwise on the main thread through the same pipeline module. */
+/* PixSqueeze — UI, state and orchestration.
+   Compression runs in js/worker.js (Web Worker + OffscreenCanvas + WASM
+   codecs) when available, otherwise on the main thread through the same
+   pipeline module. */
 
-import { processImage } from "./pipeline.js";
+import { processImage, loadCodecs } from "./pipeline.js";
 
 // ---- Feature detection ------------------------------------------------------
 const WEBP_OK = (() => {
@@ -17,21 +18,24 @@ const WEBP_OK = (() => {
 })();
 
 // ---- Settings ---------------------------------------------------------------
-const SETTINGS_KEY = "photo-magic-settings-v2";
+const SETTINGS_KEY = "pixsqueeze-settings-v1";
 const ASPECT_KEYS = ["original", "1:1", "4:5", "3:2", "16:9"];
 const MAX_DIMS = [0, 2560, 1920, 1280];
-const FORMATS = ["auto", "jpeg", "webp", "png"];
+const FORMATS = ["auto", "smallest", "jpeg", "webp", "png"];
+const MODES = ["smart", "quality", "target"];
+const SMART_KEYS = ["max", "balanced", "pristine"];
 
 const DEFAULTS = {
-  aspect: "1:1", // pad to ratio with the border color; never crops
-  background: "#ffffff",
-  borderPct: 0, // 0..0.25 extra border around the photo
-  maxDim: 0, // 0 = keep resolution
-  compress: true,
-  mode: "quality", // quality | target
+  mode: "smart", // smart | quality | target
+  smart: "balanced", // max | balanced | pristine
   quality: 0.82,
   targetKB: 500,
-  format: "auto", // auto | jpeg | webp | png
+  maxDim: 0, // 0 = keep resolution
+  format: "auto", // auto | smallest | jpeg | webp | png
+  // Borders & layout (advanced, off by default)
+  aspect: "original",
+  background: "#ffffff",
+  borderPct: 0,
 };
 
 const opts = { ...DEFAULTS, ...loadSettings() };
@@ -52,15 +56,16 @@ function loadSettings() {
 }
 
 function sanitizeOpts() {
+  if (!MODES.includes(opts.mode)) opts.mode = DEFAULTS.mode;
+  if (!SMART_KEYS.includes(opts.smart)) opts.smart = DEFAULTS.smart;
+  opts.quality = Math.min(1, Math.max(0.4, opts.quality));
+  opts.targetKB = Math.min(20000, Math.max(20, Math.round(opts.targetKB)));
+  if (!MAX_DIMS.includes(opts.maxDim)) opts.maxDim = 0;
+  if (!FORMATS.includes(opts.format)) opts.format = "auto";
+  if ((opts.format === "webp" || opts.format === "smallest") && !WEBP_OK) opts.format = "auto";
   if (!ASPECT_KEYS.includes(opts.aspect)) opts.aspect = DEFAULTS.aspect;
   if (!/^#[0-9a-f]{6}$/i.test(opts.background)) opts.background = DEFAULTS.background;
   opts.borderPct = Math.min(0.25, Math.max(0, opts.borderPct));
-  if (!MAX_DIMS.includes(opts.maxDim)) opts.maxDim = 0;
-  if (!["quality", "target"].includes(opts.mode)) opts.mode = "quality";
-  opts.quality = Math.min(1, Math.max(0.4, opts.quality));
-  opts.targetKB = Math.min(20000, Math.max(20, Math.round(opts.targetKB)));
-  if (!FORMATS.includes(opts.format)) opts.format = "auto";
-  if (opts.format === "webp" && !WEBP_OK) opts.format = "auto";
 }
 
 let saveTimer;
@@ -82,24 +87,28 @@ const el = {
   fileInput: $("fileInput"),
   browseBtn: $("browseBtn"),
   grid: $("grid"),
-  presets: $("presets"),
-  aspectSeg: $("aspectSeg"),
-  swatches: $("swatches"),
-  customSwatch: $("customSwatch"),
-  customColor: $("customColor"),
-  border: $("border"),
-  borderVal: $("borderVal"),
-  resizeSeg: $("resizeSeg"),
-  optCompress: $("optCompress"),
-  compressSub: $("compressSub"),
   modeSeg: $("modeSeg"),
+  smartWrap: $("smartWrap"),
+  smartSeg: $("smartSeg"),
+  smartHint: $("smartHint"),
   qualityWrap: $("qualityWrap"),
   quality: $("quality"),
   qualityVal: $("qualityVal"),
   targetWrap: $("targetWrap"),
   targetKB: $("targetKB"),
   pngHint: $("pngHint"),
+  engineHint: $("engineHint"),
+  resizeSeg: $("resizeSeg"),
   formatSeg: $("formatSeg"),
+  formatHint: $("formatHint"),
+  advPanel: $("advPanel"),
+  advBadge: $("advBadge"),
+  aspectSeg: $("aspectSeg"),
+  swatches: $("swatches"),
+  customSwatch: $("customSwatch"),
+  customColor: $("customColor"),
+  border: $("border"),
+  borderVal: $("borderVal"),
   exportBtn: $("exportBtn"),
   clearBtn: $("clearBtn"),
   statsPanel: $("statsPanel"),
@@ -110,13 +119,30 @@ const el = {
   progress: $("progress"),
   progressLabel: $("progressLabel"),
   progressFill: $("progressFill"),
+  // comparison dialog
   lightbox: $("lightbox"),
-  lbName: $("lbName"),
-  lbBefore: $("lbBefore"),
-  lbAfter: $("lbAfter"),
-  lbBeforeCap: $("lbBeforeCap"),
-  lbAfterCap: $("lbAfterCap"),
   lbClose: $("lbClose"),
+  cmpName: $("cmpName"),
+  cmpStage: $("cmpStage"),
+  cmpFrame: $("cmpFrame"),
+  cmpAfter: $("cmpAfter"),
+  cmpBefore: $("cmpBefore"),
+  cmpClip: $("cmpClip"),
+  cmpDivider: $("cmpDivider"),
+  cmpTagBefore: $("cmpTagBefore"),
+  cmpTagAfter: $("cmpTagAfter"),
+  cmpSbs: $("cmpSbs"),
+  sbsBefore: $("sbsBefore"),
+  sbsAfter: $("sbsAfter"),
+  sbsBeforeCap: $("sbsBeforeCap"),
+  sbsAfterCap: $("sbsAfterCap"),
+  zoomSeg: $("zoomSeg"),
+  cmpTry: $("cmpTry"),
+  cmpQuality: $("cmpQuality"),
+  cmpQualityVal: $("cmpQualityVal"),
+  cmpTrySize: $("cmpTrySize"),
+  cmpApply: $("cmpApply"),
+  cmpHint: $("cmpHint"),
   toast: $("toast"),
 };
 
@@ -179,17 +205,6 @@ function setActive(container, dataKey, value) {
 }
 
 // ---- Items & processing queue --------------------------------------------
-/**
- * @typedef {Object} Item
- * @property {string} id
- * @property {File} file
- * @property {number} beforeSize
- * @property {number} gen            — bumped on every settings change; stale results are discarded
- * @property {boolean} queued
- * @property {boolean} inFlight
- * @property {"queued"|"working"|"done"|"error"} status
- */
-
 const items = new Map();
 let seq = 0;
 
@@ -228,6 +243,10 @@ function pump() {
 }
 
 function onResult(msg) {
+  if (msg.preview) {
+    onPreviewResult(msg);
+    return;
+  }
   const item = items.get(msg.id);
   inFlight = Math.max(0, inFlight - 1);
   if (!item) {
@@ -274,6 +293,7 @@ function applyResult(item, msg) {
   item.srcW = msg.srcW;
   item.srcH = msg.srcH;
   item.hitTarget = msg.hitTarget;
+  item.usedQuality = msg.quality;
   if (item.outUrl) URL.revokeObjectURL(item.outUrl);
   item.outUrl = URL.createObjectURL(item.outBlob);
   item.status = "done";
@@ -288,6 +308,17 @@ function reprocessAll() {
 // ---- Engine: worker with main-thread fallback -----------------------------
 let engine;
 let workerFailed = false;
+
+function reportCodecs(status) {
+  document.body.dataset.codecs = `${status.mozjpeg ? "mozjpeg" : "canvas-jpeg"}+${status.oxipng ? "oxipng" : "canvas-png"}`;
+  const parts = [
+    status.mozjpeg ? "MozJPEG" : "canvas JPEG",
+    status.oxipng ? "oxipng" : "canvas PNG",
+  ];
+  if (WEBP_OK) parts.push("WebP");
+  el.engineHint.textContent = `Engines: ${parts.join(" · ")}`;
+  el.engineHint.hidden = false;
+}
 
 async function decodeLocal(file) {
   if (typeof createImageBitmap === "function") {
@@ -318,24 +349,28 @@ async function decodeLocal(file) {
 }
 
 function makeLocalEngine() {
+  loadCodecs().then(reportCodecs);
+  const run = (item, o, gen, preview) => {
+    decodeLocal(item.file)
+      .then((src) =>
+        processImage(src, srcTypeOf(item.file), o).finally(() => {
+          if (src.close) src.close();
+        })
+      )
+      .then((res) => onResult({ type: "done", id: item.id, gen, preview, ...res }))
+      .catch((err) =>
+        onResult({
+          type: "error",
+          id: item.id,
+          gen,
+          preview,
+          message: (err && err.message) || "Processing failed",
+        })
+      );
+  };
   return {
-    job(item, o, gen) {
-      decodeLocal(item.file)
-        .then((src) =>
-          processImage(src, srcTypeOf(item.file), o).finally(() => {
-            if (src.close) src.close();
-          })
-        )
-        .then((res) => onResult({ type: "done", id: item.id, gen, ...res }))
-        .catch((err) =>
-          onResult({
-            type: "error",
-            id: item.id,
-            gen,
-            message: (err && err.message) || "Processing failed",
-          })
-        );
-    },
+    job: (item, o, gen) => run(item, o, gen, false),
+    preview: (item, o, gen) => run(item, o, gen, true),
   };
 }
 
@@ -357,7 +392,9 @@ function initEngine() {
   }
   worker.onmessage = (e) => {
     const msg = e.data;
-    if (msg && (msg.type === "done" || msg.type === "error")) onResult(msg);
+    if (!msg) return;
+    if (msg.type === "codecs") reportCodecs(msg);
+    else if (msg.type === "done" || msg.type === "error") onResult(msg);
   };
   worker.onerror = () => {
     // Worker failed to load or crashed — fall back and restart pending work.
@@ -375,17 +412,20 @@ function initEngine() {
       }
     }
   };
+  const post = (item, o, gen, preview) => {
+    worker.postMessage({
+      type: "job",
+      id: item.id,
+      gen,
+      preview,
+      file: item.file,
+      srcType: srcTypeOf(item.file),
+      opts: o,
+    });
+  };
   engine = {
-    job(item, o, gen) {
-      worker.postMessage({
-        type: "job",
-        id: item.id,
-        gen,
-        file: item.file,
-        srcType: srcTypeOf(item.file),
-        opts: o,
-      });
-    },
+    job: (item, o, gen) => post(item, o, gen, false),
+    preview: (item, o, gen) => post(item, o, gen, true),
   };
 }
 
@@ -491,10 +531,10 @@ function buildCard(item) {
 
   const zoomHint = document.createElement("span");
   zoomHint.className = "zoom-hint";
-  zoomHint.textContent = "before / after";
+  zoomHint.textContent = "compare";
 
   preview.append(img, spinner, errBox, zoomHint);
-  preview.addEventListener("click", () => openLightbox(item));
+  preview.addEventListener("click", () => openCompare(item));
 
   const body = document.createElement("div");
   body.className = "card-body";
@@ -567,13 +607,12 @@ function updateCard(item) {
   if (item.status === "done" && item.beforeSize > 0) {
     const pct = Math.round((1 - item.afterSize / item.beforeSize) * 100);
     ui.badge.hidden = false;
-    ui.badge.classList.toggle("up", !item.keptOriginal && pct < 0);
+    ui.badge.classList.toggle("up", !item.keptOriginal && (pct < 0 || item.hitTarget === false));
     if (item.keptOriginal) {
       ui.badge.textContent = "kept original";
       ui.badge.title = "Re-encoding would have made this file bigger, so the original was kept";
     } else if (item.hitTarget === false) {
       ui.badge.textContent = `${pct >= 0 ? "-" + pct : "+" + -pct}% · over target`;
-      ui.badge.classList.add("up");
       ui.badge.title = "Couldn't reach the target size even at minimum quality — try enabling Resize";
     } else {
       ui.badge.textContent = pct >= 0 ? `-${pct}%` : `+${-pct}%`;
@@ -584,10 +623,13 @@ function updateCard(item) {
   }
 
   if (item.outW) {
-    const square = item.outW === item.outH ? " · 1:1" : "";
-    ui.dims.textContent = `${item.srcW}×${item.srcH} → ${item.outW}×${item.outH}${square}`;
+    const q =
+      item.usedQuality != null && !item.keptOriginal
+        ? ` · q${Math.round(item.usedQuality * 100)}`
+        : "";
+    ui.dims.textContent = `${item.srcW}×${item.srcH} → ${item.outW}×${item.outH}${q}`;
   } else {
-    ui.dims.textContent = busy ? "processing…" : "—";
+    ui.dims.textContent = busy ? "compressing…" : "—";
   }
 
   ui.dl.disabled = !item.outBlob;
@@ -640,7 +682,7 @@ function updateProgress() {
   el.progress.hidden = pending === 0;
   if (pending > 0) {
     const done = batchPeak - pending;
-    el.progressLabel.textContent = `Processing… ${pending} left`;
+    el.progressLabel.textContent = `Compressing… ${pending} left`;
     el.progressFill.style.width = `${Math.round((done / batchPeak) * 100)}%`;
   }
   const anyDone = Array.from(items.values()).some((it) => it.status === "done");
@@ -689,12 +731,12 @@ async function exportZip() {
     const a = document.createElement("a");
     a.href = url;
     const stamp = new Date().toISOString().slice(0, 10);
-    a.download = `photo-magic-${stamp}.zip`;
+    a.download = `pixsqueeze-${stamp}.zip`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    toast(`Exported ${ready.length} image${ready.length > 1 ? "s" : ""}`);
+    toast(`Exported ${ready.length} photo${ready.length > 1 ? "s" : ""}`);
   } catch (e) {
     toast("Export failed");
     console.error(e);
@@ -704,102 +746,227 @@ async function exportZip() {
   }
 }
 
-// ---- Lightbox -----------------------------------------------------------------
-let lightboxBeforeUrl = null;
-let lastFocus = null;
+// ---- Comparison dialog ------------------------------------------------------
+const cmp = {
+  item: null,
+  beforeUrl: null,
+  previewUrl: null,
+  previewPending: false,
+  gen: 0,
+  zoom: "fit",
+  pos: 50,
+  overlay: true,
+  lastFocus: null,
+};
 
-function openLightbox(item) {
-  if (!item.outUrl) return;
-  lightboxBeforeUrl = URL.createObjectURL(item.file);
-  el.lbBefore.src = lightboxBeforeUrl;
-  el.lbAfter.src = item.outUrl;
-  el.lbName.textContent = item.file.name;
-  el.lbBeforeCap.textContent = `Before · ${item.srcW}×${item.srcH} · ${fmtBytes(item.beforeSize)}`;
-  el.lbAfterCap.textContent = `After · ${item.outW}×${item.outH} · ${fmtBytes(item.afterSize)}`;
+const SMART_LABELS = { max: "Max savings", balanced: "Balanced", pristine: "Pristine" };
+
+function lossyPreviewMime() {
+  if (opts.format === "png") return null;
+  if (opts.format === "jpeg") return "image/jpeg";
+  if (opts.format === "webp" || opts.format === "smallest")
+    return WEBP_OK ? "image/webp" : "image/jpeg";
+  return null; // auto — depends on the item
+}
+
+function openCompare(item) {
+  if (!item.outUrl || item.status !== "done") return;
+  cmp.item = item;
+  cmp.gen++;
+  cmp.pos = 50;
+  cmp.zoom = "fit";
+  cmp.beforeUrl = URL.createObjectURL(item.file);
+
+  const ratioBefore = item.srcW / item.srcH;
+  const ratioAfter = item.outW / item.outH;
+  cmp.overlay = Math.abs(ratioBefore - ratioAfter) < 0.01;
+
+  el.cmpName.textContent = item.file.name;
+  const beforeLabel = `Original · ${item.srcW}×${item.srcH} · ${fmtBytes(item.beforeSize)}`;
+  const pct = Math.round((1 - item.afterSize / item.beforeSize) * 100);
+  const savings = pct >= 0 ? `−${pct}%` : `+${-pct}%`;
+  const afterLabel = `Compressed · ${item.outW}×${item.outH} · ${fmtBytes(item.afterSize)} · ${savings}`;
+
+  el.cmpFrame.hidden = !cmp.overlay;
+  el.cmpSbs.hidden = cmp.overlay;
+  if (cmp.overlay) {
+    el.cmpBefore.src = cmp.beforeUrl;
+    el.cmpAfter.src = item.outUrl;
+    el.cmpTagBefore.textContent = beforeLabel;
+    el.cmpTagAfter.textContent = afterLabel;
+    setCmpPos(50);
+  } else {
+    el.sbsBefore.src = cmp.beforeUrl;
+    el.sbsAfter.src = item.outUrl;
+    el.sbsBeforeCap.textContent = beforeLabel;
+    el.sbsAfterCap.textContent = afterLabel;
+  }
+
+  // "Try quality" applies when this photo's output is (or can be) lossy.
+  const lossy = item.outMime === "image/jpeg" || item.outMime === "image/webp";
+  el.cmpTry.hidden = !lossy;
+  if (lossy) {
+    const q = Math.round((item.usedQuality ?? opts.quality) * 100);
+    el.cmpQuality.value = String(q);
+    el.cmpQualityVal.textContent = `${q}%`;
+    paintRange(el.cmpQuality);
+    el.cmpTrySize.textContent = `→ ${fmtBytes(item.afterSize)}`;
+  }
+
+  el.cmpHint.textContent = cmpHintText(item);
+  setZoom("fit");
   el.lightbox.hidden = false;
-  lastFocus = document.activeElement;
+  layoutFrame();
+  cmp.lastFocus = document.activeElement;
   el.lbClose.focus();
 }
 
-function closeLightbox() {
-  el.lightbox.hidden = true;
-  el.lbBefore.removeAttribute("src");
-  el.lbAfter.removeAttribute("src");
-  if (lightboxBeforeUrl) {
-    URL.revokeObjectURL(lightboxBeforeUrl);
-    lightboxBeforeUrl = null;
+function cmpHintText(item) {
+  if (item.keptOriginal) {
+    return "Original kept — recompressing would have made this file bigger. Drag the divider to compare; try a lower quality below.";
   }
-  if (lastFocus && lastFocus.isConnected) lastFocus.focus();
+  const q = item.usedQuality != null ? Math.round(item.usedQuality * 100) : null;
+  if (opts.mode === "smart" && q != null) {
+    return `Smart (${SMART_LABELS[opts.smart]}) measured this photo and picked quality ${q}%. Drag the divider to compare.`;
+  }
+  if (opts.mode === "target" && q != null) {
+    return `To fit ${opts.targetKB} KB this photo was encoded at quality ${q}%. Drag the divider to compare.`;
+  }
+  return "Drag the divider (or use arrow keys) to compare original and compressed pixels.";
 }
 
-// ---- Presets ---------------------------------------------------------------
-const PRESETS = {
-  square: {
-    aspect: "1:1",
-    background: "#ffffff",
-    borderPct: 0,
-    maxDim: 0,
-    compress: true,
+function setCmpPos(pct) {
+  cmp.pos = Math.max(0, Math.min(100, pct));
+  el.cmpFrame.style.setProperty("--pos", `${cmp.pos}%`);
+  el.cmpDivider.setAttribute("aria-valuenow", String(Math.round(cmp.pos)));
+}
+
+function setZoom(zoom) {
+  cmp.zoom = zoom;
+  el.cmpStage.dataset.zoom = zoom;
+  setActive(el.zoomSeg, "zoom", zoom);
+  layoutFrame();
+}
+
+function layoutFrame() {
+  if (!cmp.item || !cmp.overlay) return;
+  const ratio = cmp.item.outW / cmp.item.outH;
+  el.cmpFrame.style.aspectRatio = `${cmp.item.outW} / ${cmp.item.outH}`;
+  if (cmp.zoom === "100") {
+    el.cmpFrame.style.width = `${cmp.item.outW}px`;
+    el.cmpFrame.style.maxWidth = "none";
+  } else {
+    const rect = el.cmpStage.getBoundingClientRect();
+    const w = Math.min(rect.width - 4, (rect.height - 4) * ratio);
+    el.cmpFrame.style.width = `${Math.max(140, Math.floor(w))}px`;
+    el.cmpFrame.style.maxWidth = "100%";
+  }
+}
+
+function closeCompare() {
+  el.lightbox.hidden = true;
+  el.cmpBefore.removeAttribute("src");
+  el.cmpAfter.removeAttribute("src");
+  el.sbsBefore.removeAttribute("src");
+  el.sbsAfter.removeAttribute("src");
+  if (cmp.beforeUrl) URL.revokeObjectURL(cmp.beforeUrl);
+  if (cmp.previewUrl) URL.revokeObjectURL(cmp.previewUrl);
+  cmp.beforeUrl = null;
+  cmp.previewUrl = null;
+  cmp.item = null;
+  cmp.gen++;
+  if (cmp.lastFocus && cmp.lastFocus.isConnected) cmp.lastFocus.focus();
+}
+
+// Live "what would quality X look like" preview inside the comparison.
+let cmpQualityTimer;
+function requestCmpPreview() {
+  if (!cmp.item) return;
+  const v = parseInt(el.cmpQuality.value, 10);
+  cmp.gen++;
+  cmp.previewPending = true;
+  el.cmpTrySize.textContent = "…";
+  const single =
+    lossyPreviewMime() ||
+    (cmp.item.outMime === "image/webp" ? "webp" : "jpeg");
+  const previewOpts = {
+    ...jobOpts(),
     mode: "quality",
-    quality: 0.82,
-    format: "auto",
-  },
-  web: {
-    aspect: "original",
-    borderPct: 0,
-    maxDim: 1920,
-    compress: true,
-    mode: "quality",
-    quality: 0.78,
-    format: WEBP_OK ? "webp" : "jpeg",
-  },
-  tiny: {
-    aspect: "original",
-    borderPct: 0,
-    maxDim: 1280,
-    compress: true,
-    mode: "target",
-    targetKB: 200,
-    format: WEBP_OK ? "webp" : "jpeg",
-  },
-  lossless: {
-    aspect: "original",
-    borderPct: 0,
-    maxDim: 0,
-    compress: false,
-    format: "png",
-  },
-};
+    quality: v / 100,
+    format: typeof single === "string" && single.startsWith("image/")
+      ? single === "image/webp" ? "webp" : "jpeg"
+      : single,
+  };
+  engine.preview(cmp.item, previewOpts, cmp.gen);
+}
+
+function onPreviewResult(msg) {
+  if (!cmp.item || msg.id !== cmp.item.id || msg.gen !== cmp.gen) return;
+  cmp.previewPending = false;
+  if (msg.type === "error") {
+    el.cmpTrySize.textContent = "failed";
+    return;
+  }
+  if (cmp.previewUrl) URL.revokeObjectURL(cmp.previewUrl);
+  cmp.previewUrl = URL.createObjectURL(msg.blob);
+  if (cmp.overlay) el.cmpAfter.src = cmp.previewUrl;
+  else el.sbsAfter.src = cmp.previewUrl;
+  const q = Math.round((msg.quality ?? 0) * 100);
+  const pct = Math.round((1 - msg.blob.size / cmp.item.beforeSize) * 100);
+  el.cmpTrySize.textContent = `→ ${fmtBytes(msg.blob.size)} (${pct >= 0 ? "−" : "+"}${Math.abs(pct)}%)`;
+  const label = cmp.overlay ? el.cmpTagAfter : el.sbsAfterCap;
+  label.textContent = `Preview @ quality ${q}% · ${cmp.item.outW}×${cmp.item.outH} · ${fmtBytes(msg.blob.size)}`;
+  el.cmpHint.textContent = "Previewing — press Apply to use this quality for every photo.";
+}
 
 // ---- UI sync -----------------------------------------------------------------
-function syncUI() {
-  setActive(el.aspectSeg, "aspect", opts.aspect);
+const SMART_HINTS = {
+  max: "Squeezes hardest. Small trade-offs possible in very detailed photos.",
+  balanced: "Measures each photo and picks the strongest compression that still looks identical.",
+  pristine: "Extra-cautious: keeps quality virtually indistinguishable from the original.",
+};
 
+const FORMAT_HINTS = {
+  auto: "Auto keeps each photo's own format.",
+  smallest: "Tries WebP and JPEG per photo and keeps the smaller file. Transparency is flattened.",
+  webp: "WebP is ~30% smaller than JPEG at the same quality.",
+  jpeg: "JPEG — universal compatibility.",
+  png: "PNG stays pixel-perfect lossless (optimized with oxipng).",
+};
+
+function syncUI() {
+  setActive(el.modeSeg, "mode", opts.mode);
+  el.smartWrap.hidden = opts.mode !== "smart";
+  el.qualityWrap.hidden = opts.mode !== "quality";
+  el.targetWrap.hidden = opts.mode !== "target";
+
+  setActive(el.smartSeg, "smart", opts.smart);
+  el.smartHint.textContent = SMART_HINTS[opts.smart];
+
+  el.quality.value = String(Math.round(opts.quality * 100));
+  el.qualityVal.textContent = `${Math.round(opts.quality * 100)}%`;
+  paintRange(el.quality);
+  el.targetKB.value = String(opts.targetKB);
+
+  setActive(el.resizeSeg, "max", String(opts.maxDim));
+
+  setActive(el.formatSeg, "fmt", opts.format);
+  el.formatHint.textContent = FORMAT_HINTS[opts.format];
+  el.pngHint.hidden = opts.format !== "png";
+
+  // Advanced (borders & layout)
+  setActive(el.aspectSeg, "aspect", opts.aspect);
   const isCustom = !["#ffffff", "#000000"].includes(opts.background.toLowerCase());
   el.swatches.querySelectorAll(".swatch[data-color]").forEach((b) => {
     b.classList.toggle("active", !isCustom && b.dataset.color === opts.background.toLowerCase());
   });
   el.customSwatch.classList.toggle("active", isCustom);
   if (isCustom) el.customColor.value = opts.background;
-
   el.border.value = String(Math.round(opts.borderPct * 100));
   el.borderVal.textContent = `${Math.round(opts.borderPct * 100)}%`;
   paintRange(el.border);
-
-  setActive(el.resizeSeg, "max", String(opts.maxDim));
-
-  el.optCompress.checked = opts.compress;
-  el.compressSub.classList.toggle("disabled", !opts.compress);
-  setActive(el.modeSeg, "mode", opts.mode);
-  el.qualityWrap.hidden = opts.mode !== "quality";
-  el.targetWrap.hidden = opts.mode !== "target";
-  el.quality.value = String(Math.round(opts.quality * 100));
-  el.qualityVal.textContent = `${Math.round(opts.quality * 100)}%`;
-  paintRange(el.quality);
-  el.targetKB.value = String(opts.targetKB);
-
-  setActive(el.formatSeg, "fmt", opts.format);
-  el.pngHint.hidden = opts.format !== "png";
+  const advOn = opts.aspect !== "original" || opts.borderPct > 0;
+  el.advBadge.hidden = !advOn;
 }
 
 // ---- Wiring --------------------------------------------------------------------
@@ -849,14 +1016,55 @@ document.addEventListener("paste", (e) => {
   if (files && files.length) addFiles(files);
 });
 
-el.presets.addEventListener("click", (e) => {
-  const btn = e.target.closest("button[data-preset]");
+el.modeSeg.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-mode]");
   if (!btn) return;
-  Object.assign(opts, PRESETS[btn.dataset.preset]);
-  sanitizeOpts();
+  opts.mode = btn.dataset.mode;
   syncUI();
   reprocessAll();
-  toast(`Preset applied: ${btn.textContent}`);
+});
+
+el.smartSeg.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-smart]");
+  if (!btn) return;
+  opts.smart = btn.dataset.smart;
+  syncUI();
+  reprocessAll();
+});
+
+let qualityTimer;
+el.quality.addEventListener("input", () => {
+  const v = parseInt(el.quality.value, 10);
+  opts.quality = v / 100;
+  el.qualityVal.textContent = `${v}%`;
+  paintRange(el.quality);
+  clearTimeout(qualityTimer);
+  qualityTimer = setTimeout(reprocessAll, 180);
+});
+
+let targetTimer;
+el.targetKB.addEventListener("input", () => {
+  const v = parseInt(el.targetKB.value, 10);
+  if (!Number.isFinite(v)) return;
+  opts.targetKB = Math.min(20000, Math.max(20, v));
+  clearTimeout(targetTimer);
+  targetTimer = setTimeout(reprocessAll, 350);
+});
+
+el.resizeSeg.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-max]");
+  if (!btn) return;
+  opts.maxDim = parseInt(btn.dataset.max, 10) || 0;
+  syncUI();
+  reprocessAll();
+});
+
+el.formatSeg.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-fmt]");
+  if (!btn) return;
+  opts.format = btn.dataset.fmt;
+  syncUI();
+  reprocessAll();
 });
 
 el.aspectSeg.addEventListener("click", (e) => {
@@ -894,76 +1102,77 @@ el.border.addEventListener("input", () => {
   borderTimer = setTimeout(reprocessAll, 180);
 });
 
-el.resizeSeg.addEventListener("click", (e) => {
-  const btn = e.target.closest("button[data-max]");
-  if (!btn) return;
-  opts.maxDim = parseInt(btn.dataset.max, 10) || 0;
-  syncUI();
-  reprocessAll();
-});
-
-el.optCompress.addEventListener("change", () => {
-  opts.compress = el.optCompress.checked;
-  syncUI();
-  reprocessAll();
-});
-
-el.modeSeg.addEventListener("click", (e) => {
-  const btn = e.target.closest("button[data-mode]");
-  if (!btn) return;
-  opts.mode = btn.dataset.mode;
-  syncUI();
-  reprocessAll();
-});
-
-let qualityTimer;
-el.quality.addEventListener("input", () => {
-  const v = parseInt(el.quality.value, 10);
-  opts.quality = v / 100;
-  el.qualityVal.textContent = `${v}%`;
-  paintRange(el.quality);
-  clearTimeout(qualityTimer);
-  qualityTimer = setTimeout(reprocessAll, 180);
-});
-
-let targetTimer;
-el.targetKB.addEventListener("input", () => {
-  const v = parseInt(el.targetKB.value, 10);
-  if (!Number.isFinite(v)) return;
-  opts.targetKB = Math.min(20000, Math.max(20, v));
-  clearTimeout(targetTimer);
-  targetTimer = setTimeout(reprocessAll, 350);
-});
-
-el.formatSeg.addEventListener("click", (e) => {
-  const btn = e.target.closest("button[data-fmt]");
-  if (!btn) return;
-  opts.format = btn.dataset.fmt;
-  syncUI();
-  reprocessAll();
-});
-
 el.exportBtn.addEventListener("click", exportZip);
 el.clearBtn.addEventListener("click", clearAll);
-el.lbClose.addEventListener("click", closeLightbox);
+
+// --- comparison dialog wiring ---
+el.lbClose.addEventListener("click", closeCompare);
 el.lightbox.addEventListener("click", (e) => {
-  if (e.target === el.lightbox) closeLightbox();
+  if (e.target === el.lightbox) closeCompare();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !el.lightbox.hidden) closeLightbox();
+  if (el.lightbox.hidden) return;
+  if (e.key === "Escape") closeCompare();
+  else if (e.key === "ArrowLeft") setCmpPos(cmp.pos - 3);
+  else if (e.key === "ArrowRight") setCmpPos(cmp.pos + 3);
+});
+
+el.zoomSeg.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-zoom]");
+  if (btn) setZoom(btn.dataset.zoom);
+});
+
+function posFromPointer(e) {
+  const rect = el.cmpFrame.getBoundingClientRect();
+  return ((e.clientX - rect.left) / rect.width) * 100;
+}
+let dragging = false;
+el.cmpFrame.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  dragging = true;
+  el.cmpFrame.setPointerCapture(e.pointerId);
+  setCmpPos(posFromPointer(e));
+});
+el.cmpFrame.addEventListener("pointermove", (e) => {
+  if (dragging) setCmpPos(posFromPointer(e));
+});
+el.cmpFrame.addEventListener("pointerup", () => (dragging = false));
+el.cmpFrame.addEventListener("pointercancel", () => (dragging = false));
+el.cmpDivider.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft") {
+    e.preventDefault();
+    setCmpPos(cmp.pos - 3);
+  } else if (e.key === "ArrowRight") {
+    e.preventDefault();
+    setCmpPos(cmp.pos + 3);
+  }
+});
+window.addEventListener("resize", () => {
+  if (!el.lightbox.hidden) layoutFrame();
+});
+
+el.cmpQuality.addEventListener("input", () => {
+  const v = parseInt(el.cmpQuality.value, 10);
+  el.cmpQualityVal.textContent = `${v}%`;
+  paintRange(el.cmpQuality);
+  clearTimeout(cmpQualityTimer);
+  cmpQualityTimer = setTimeout(requestCmpPreview, 250);
+});
+
+el.cmpApply.addEventListener("click", () => {
+  const v = parseInt(el.cmpQuality.value, 10);
+  opts.mode = "quality";
+  opts.quality = v / 100;
+  syncUI();
+  reprocessAll();
+  toast(`Quality ${v}% applied to all photos`);
+  el.cmpHint.textContent = `Quality ${v}% is now applied to every photo.`;
 });
 
 // ---- Init ----------------------------------------------------------------------
 if (!WEBP_OK) {
-  const webpBtn = el.formatSeg.querySelector('[data-fmt="webp"]');
-  if (webpBtn) webpBtn.remove();
-}
-
-// On small screens start with only the first settings panel open.
-if (window.matchMedia("(max-width: 900px)").matches) {
-  document.querySelectorAll("details.panel").forEach((d, i) => {
-    if (i > 0) d.open = false;
-  });
+  el.formatSeg.querySelector('[data-fmt="webp"]')?.remove();
+  el.formatSeg.querySelector('[data-fmt="smallest"]')?.remove();
 }
 
 initEngine();
