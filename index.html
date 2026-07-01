@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Photo Magic Tool</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">✦</span>
+      <h1>Photo Magic</h1>
+    </div>
+    <div class="topbar-actions">
+      <button id="clearBtn" class="btn btn-ghost" hidden>Clear all</button>
+      <button id="exportBtn" class="btn btn-primary" hidden>Export all (.zip)</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Controls sidebar -->
+    <aside class="sidebar">
+      <section class="panel">
+        <h2 class="panel-title">Actions</h2>
+
+        <label class="toggle">
+          <input type="checkbox" id="optSquare" checked />
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          <span class="toggle-label">
+            Square to 1:1
+            <small>Add equal white borders until the photo is square</small>
+          </span>
+        </label>
+
+        <label class="toggle">
+          <input type="checkbox" id="optCompress" checked />
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          <span class="toggle-label">
+            Compress
+            <small>Minimal file size at very good quality</small>
+          </span>
+        </label>
+
+        <div class="sub" id="qualityWrap">
+          <div class="sub-row">
+            <span>Quality</span>
+            <span id="qualityVal" class="mono">82%</span>
+          </div>
+          <input type="range" id="quality" min="40" max="100" value="82" />
+          <div class="hint">Lower = smaller file · Higher = better quality</div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">Output</h2>
+        <div class="segmented" id="formatSeg">
+          <button data-fmt="auto" class="active">Match input</button>
+          <button data-fmt="jpeg">JPEG</button>
+          <button data-fmt="png">PNG</button>
+        </div>
+        <div class="hint">JPEG gives the smallest files. PNG stays lossless.</div>
+      </section>
+
+      <section class="panel stats-panel" id="statsPanel" hidden>
+        <h2 class="panel-title">Totals</h2>
+        <div class="stat-line"><span>Images</span><span id="statCount" class="mono">0</span></div>
+        <div class="stat-line"><span>Before</span><span id="statBefore" class="mono">—</span></div>
+        <div class="stat-line"><span>After</span><span id="statAfter" class="mono">—</span></div>
+        <div class="stat-line total"><span>Saved</span><span id="statSaved" class="mono accent">—</span></div>
+      </section>
+    </aside>
+
+    <!-- Work area -->
+    <section class="workarea">
+      <div id="dropzone" class="dropzone">
+        <input type="file" id="fileInput" accept="image/jpeg,image/png" multiple hidden />
+        <div class="dz-inner">
+          <div class="dz-icon">⬆</div>
+          <p class="dz-title">Drop photos here</p>
+          <p class="dz-sub">or <button id="browseBtn" class="linkbtn">browse your files</button> · JPEG &amp; PNG · bulk supported</p>
+        </div>
+      </div>
+
+      <div id="grid" class="grid"></div>
+    </section>
+  </main>
+
+  <!-- Lightbox for before/after preview -->
+  <div id="lightbox" class="lightbox" hidden>
+    <button class="lightbox-close" id="lbClose">✕</button>
+    <div class="lightbox-body">
+      <figure>
+        <figcaption>Before</figcaption>
+        <img id="lbBefore" alt="Before" />
+      </figure>
+      <figure>
+        <figcaption>After</figcaption>
+        <img id="lbAfter" alt="After" />
+      </figure>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="vendor/jszip.min.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
