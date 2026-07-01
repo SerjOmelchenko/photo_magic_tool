@@ -34,8 +34,19 @@ python3 -m http.server 8000
 # then visit http://localhost:8000
 ```
 
-> The app is fully self-contained — JSZip (used for the ZIP export) is
-> vendored in `vendor/`, so everything works offline with no CDN or install.
+> The only external resource is JSZip (used for the ZIP export), loaded
+> from a CDN. Everything else runs locally in your browser.
+
+## Live on GitHub Pages
+
+This app is a set of static files, so it can be hosted for free on GitHub Pages:
+
+1. Push these files to the repository.
+2. Go to **Settings → Pages**.
+3. Under **Build and deployment → Source**, choose **Deploy from a branch**.
+4. Pick the branch and the **`/ (root)`** folder, then **Save**.
+5. After a minute the site is live at
+   `https://<user>.github.io/<repo>/`.
 
 ## How it works
 
@@ -52,8 +63,7 @@ its savings come mainly from re-encoding and squaring.
 ## Project structure
 
 ```
-index.html          # markup / layout
-css/styles.css      # styling (dark, minimal UI)
-js/app.js           # all logic: load, process, preview, export
-vendor/jszip.min.js # bundled ZIP library (offline)
+index.html      # markup / layout
+css/styles.css  # styling (dark, minimal UI)
+js/app.js       # all logic: load, process, preview, export
 ```
