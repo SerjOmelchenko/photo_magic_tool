@@ -3,17 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Photo Magic Tool</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <title>Photo Magic Tool — square, border &amp; compress photos in your browser</title>
+  <meta name="description" content="Free browser-based photo tool: square images to 1:1 with clean borders, pad to any aspect ratio, resize and compress to tiny files. 100% private — nothing is uploaded." />
+  <meta name="theme-color" content="#0f1115" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preload" href="fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="fonts/inter-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="logo">✦</span>
+      <span class="logo" aria-hidden="true">✦</span>
       <h1>Photo Magic</h1>
+      <span class="brand-sub">100% in your browser — photos never leave your device</span>
     </div>
     <div class="topbar-actions">
       <button id="clearBtn" class="btn btn-ghost" hidden>Clear all</button>
@@ -24,46 +27,112 @@
   <main class="layout">
     <!-- Controls sidebar -->
     <aside class="sidebar">
-      <section class="panel">
-        <h2 class="panel-title">Actions</h2>
+      <div class="panel presets-panel">
+        <h2 class="panel-title">Presets</h2>
+        <div class="chips" id="presets" role="group" aria-label="Presets">
+          <button data-preset="square" title="Square to 1:1 with white borders, high-quality compression">1:1 white border</button>
+          <button data-preset="web" title="Resize to 1920px and compress for the web">Web optimized</button>
+          <button data-preset="tiny" title="Resize to 1280px, target 200 KB per image">Smallest file</button>
+          <button data-preset="lossless" title="Keep every pixel — PNG output, no resize">Lossless PNG</button>
+        </div>
+      </div>
 
-        <label class="toggle">
-          <input type="checkbox" id="optSquare" checked />
-          <span class="toggle-track"><span class="toggle-thumb"></span></span>
-          <span class="toggle-label">
-            Square to 1:1
-            <small>Add equal white borders until the photo is square</small>
-          </span>
-        </label>
-
-        <label class="toggle">
-          <input type="checkbox" id="optCompress" checked />
-          <span class="toggle-track"><span class="toggle-thumb"></span></span>
-          <span class="toggle-label">
-            Compress
-            <small>Minimal file size at very good quality</small>
-          </span>
-        </label>
-
-        <div class="sub" id="qualityWrap">
-          <div class="sub-row">
-            <span>Quality</span>
-            <span id="qualityVal" class="mono">82%</span>
+      <details class="panel" open>
+        <summary><h2 class="panel-title">Layout &amp; borders</h2></summary>
+        <div class="panel-body">
+          <div class="field">
+            <span class="field-label">Aspect ratio <small>padded with the border color — never cropped</small></span>
+            <div class="chips" id="aspectSeg" role="group" aria-label="Aspect ratio">
+              <button data-aspect="original">Original</button>
+              <button data-aspect="1:1" class="active">1:1</button>
+              <button data-aspect="4:5">4:5</button>
+              <button data-aspect="3:2">3:2</button>
+              <button data-aspect="16:9">16:9</button>
+            </div>
           </div>
-          <input type="range" id="quality" min="40" max="100" value="82" />
-          <div class="hint">Lower = smaller file · Higher = better quality</div>
-        </div>
-      </section>
 
-      <section class="panel">
-        <h2 class="panel-title">Output</h2>
-        <div class="segmented" id="formatSeg">
-          <button data-fmt="auto" class="active">Match input</button>
-          <button data-fmt="jpeg">JPEG</button>
-          <button data-fmt="png">PNG</button>
+          <div class="field">
+            <span class="field-label">Border color</span>
+            <div class="swatches" id="swatches">
+              <button type="button" class="swatch active" data-color="#ffffff" style="--c:#ffffff" aria-label="White border"></button>
+              <button type="button" class="swatch" data-color="#000000" style="--c:#000000" aria-label="Black border"></button>
+              <label class="swatch custom" id="customSwatch" title="Custom color">
+                <input type="color" id="customColor" value="#ffffff" aria-label="Custom border color" />
+              </label>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="sub-row"><span>Extra border</span><span id="borderVal" class="mono">0%</span></div>
+            <input type="range" id="border" min="0" max="25" value="0" aria-label="Extra border thickness" />
+            <div class="hint">Added around the photo, as a share of its size.</div>
+          </div>
         </div>
-        <div class="hint">JPEG gives the smallest files. PNG stays lossless.</div>
-      </section>
+      </details>
+
+      <details class="panel" open>
+        <summary><h2 class="panel-title">Resize</h2></summary>
+        <div class="panel-body">
+          <div class="chips" id="resizeSeg" role="group" aria-label="Maximum dimension">
+            <button data-max="0" class="active">Original</button>
+            <button data-max="2560">2560</button>
+            <button data-max="1920">1920</button>
+            <button data-max="1280">1280</button>
+          </div>
+          <div class="hint">Longest side in pixels. Only shrinks — never upscales.</div>
+        </div>
+      </details>
+
+      <details class="panel" open>
+        <summary><h2 class="panel-title">Compression</h2></summary>
+        <div class="panel-body">
+          <label class="toggle">
+            <input type="checkbox" id="optCompress" checked />
+            <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+            <span class="toggle-label">
+              Compress
+              <small>Smallest file that still looks great. If re-encoding would grow a file, the original is kept.</small>
+            </span>
+          </label>
+
+          <div class="sub" id="compressSub">
+            <div class="segmented two" id="modeSeg" role="group" aria-label="Compression mode">
+              <button data-mode="quality" class="active">Quality</button>
+              <button data-mode="target">Target size</button>
+            </div>
+
+            <div class="field" id="qualityWrap">
+              <div class="sub-row"><span>Quality</span><span id="qualityVal" class="mono">82%</span></div>
+              <input type="range" id="quality" min="40" max="100" value="82" aria-label="Compression quality" />
+              <div class="hint">82% is usually visually lossless.</div>
+            </div>
+
+            <div class="field" id="targetWrap" hidden>
+              <div class="sub-row"><span>Max size per image</span></div>
+              <div class="target-input">
+                <input type="number" id="targetKB" min="20" max="20000" step="10" value="500" aria-label="Target size in kilobytes" />
+                <span>KB</span>
+              </div>
+              <div class="hint">Finds the best quality that fits the budget.</div>
+            </div>
+
+            <div class="hint" id="pngHint" hidden>PNG output is lossless — these settings apply to JPEG &amp; WebP only.</div>
+          </div>
+        </div>
+      </details>
+
+      <details class="panel" open>
+        <summary><h2 class="panel-title">Output format</h2></summary>
+        <div class="panel-body">
+          <div class="segmented" id="formatSeg" role="group" aria-label="Output format">
+            <button data-fmt="auto" class="active">Auto</button>
+            <button data-fmt="jpeg">JPEG</button>
+            <button data-fmt="webp">WebP</button>
+            <button data-fmt="png">PNG</button>
+          </div>
+          <div class="hint">Auto matches the input. WebP is ~30% smaller than JPEG at the same quality. PNG stays lossless.</div>
+        </div>
+      </details>
 
       <section class="panel stats-panel" id="statsPanel" hidden>
         <h2 class="panel-title">Totals</h2>
@@ -76,13 +145,19 @@
 
     <!-- Work area -->
     <section class="workarea">
-      <div id="dropzone" class="dropzone">
-        <input type="file" id="fileInput" accept="image/jpeg,image/png" multiple hidden />
+      <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Add photos">
+        <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" multiple hidden />
         <div class="dz-inner">
-          <div class="dz-icon">⬆</div>
-          <p class="dz-title">Drop photos here</p>
-          <p class="dz-sub">or <button id="browseBtn" class="linkbtn">browse your files</button> · JPEG &amp; PNG · bulk supported</p>
+          <div class="dz-icon" aria-hidden="true">⬆</div>
+          <p class="dz-title">Drop photos or folders here</p>
+          <p class="dz-sub">or <button id="browseBtn" class="linkbtn">browse your files</button> — you can also paste from the clipboard</p>
+          <p class="dz-formats">JPEG · PNG · WebP · bulk supported · nothing is uploaded</p>
         </div>
+      </div>
+
+      <div id="progress" class="progress" hidden>
+        <div class="progress-text"><span id="progressLabel">Processing…</span></div>
+        <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
       </div>
 
       <div id="grid" class="grid"></div>
@@ -90,23 +165,28 @@
   </main>
 
   <!-- Lightbox for before/after preview -->
-  <div id="lightbox" class="lightbox" hidden>
-    <button class="lightbox-close" id="lbClose">✕</button>
-    <div class="lightbox-body">
-      <figure>
-        <figcaption>Before</figcaption>
-        <img id="lbBefore" alt="Before" />
-      </figure>
-      <figure>
-        <figcaption>After</figcaption>
-        <img id="lbAfter" alt="After" />
-      </figure>
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Before and after comparison" hidden>
+    <button class="lightbox-close" id="lbClose" aria-label="Close comparison">✕</button>
+    <div class="lightbox-inner">
+      <p class="lightbox-name" id="lbName"></p>
+      <div class="lightbox-body">
+        <figure>
+          <figcaption id="lbBeforeCap">Before</figcaption>
+          <img id="lbBefore" alt="Before" />
+        </figure>
+        <figure>
+          <figcaption id="lbAfterCap">After</figcaption>
+          <img id="lbAfter" alt="After" />
+        </figure>
+      </div>
     </div>
   </div>
 
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" role="status" hidden></div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="js/app.js"></script>
+  <noscript><p class="noscript">Photo Magic Tool needs JavaScript — everything runs locally in your browser.</p></noscript>
+
+  <script src="js/vendor/jszip.min.js" defer></script>
+  <script type="module" src="js/app.js"></script>
 </body>
 </html>
