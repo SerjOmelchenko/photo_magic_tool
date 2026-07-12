@@ -9,6 +9,8 @@
      fresh Google sign-in, and closing the tab forgets the session.
    - Photo bytes flow browser <-> googleapis.com directly. */
 
+import { DRIVE_CLIENT_ID } from "./drive-config.js";
+
 const CLIENT_ID_KEY = "pixsqueeze-gdrive-client-id";
 const SCOPE = "https://www.googleapis.com/auth/drive";
 const GIS_SRC = "https://accounts.google.com/gsi/client";
@@ -21,13 +23,17 @@ let gisLoading = null;
 
 export class DriveAuthError extends Error {}
 
-// ---- Client ID (user-supplied, never hardcoded) ----------------------------
+/* The Client ID normally comes from js/drive-config.js, set once by the
+   site owner so end users just sign in. A per-browser override (used when
+   the deployment isn't configured) lives in localStorage. */
 export function getClientId() {
   try {
-    return localStorage.getItem(CLIENT_ID_KEY) || "";
+    const own = localStorage.getItem(CLIENT_ID_KEY);
+    if (own) return own;
   } catch {
-    return "";
+    /* private mode */
   }
+  return (DRIVE_CLIENT_ID || "").trim();
 }
 
 export function setClientId(id) {

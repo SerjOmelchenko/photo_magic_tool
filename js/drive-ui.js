@@ -92,12 +92,17 @@ function authMessage(e) {
 function openPicker() {
   el.modal.hidden = false;
   if (!getClientId()) {
+    // No Client ID configured for this deployment — fall back to the
+    // bring-your-own setup screen.
     el.origin.textContent = location.origin;
     showView("setup");
     el.clientId.focus();
   } else if (!hasToken()) {
+    // One-click flow: we're inside the user's click, so go straight into
+    // the Google sign-in popup. The button stays as a retry if it's
+    // blocked or cancelled.
     showView("auth");
-    el.signInBtn.focus();
+    doSignIn();
   } else {
     showView("browser");
     if (!picker.files.length) refreshList();

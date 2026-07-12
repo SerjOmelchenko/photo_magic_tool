@@ -761,6 +761,8 @@ input[type="range"]::-moz-range-thumb {
 .drive-id-row input:focus { border-color: var(--accent-strong); outline: none; }
 
 .drive-auth { align-items: flex-start; }
+.drive-advanced { font-size: 11.5px; color: var(--text-faint); text-decoration-color: var(--border); }
+.drive-advanced:hover { color: var(--text-dim); }
 
 .drive-browser { padding: 14px 12px 12px; gap: 10px; flex: 1; min-height: 0; }
 .drive-toolbar { display: flex; gap: 8px; flex: none; padding: 0 6px; }
