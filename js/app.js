@@ -4,6 +4,7 @@
    pipeline module. */
 
 import { processImage, loadCodecs } from "./pipeline.js";
+import { initDriveUI } from "./drive-ui.js";
 
 // ---- Feature detection ------------------------------------------------------
 const WEBP_OK = (() => {
@@ -111,6 +112,8 @@ const el = {
   borderVal: $("borderVal"),
   exportBtn: $("exportBtn"),
   clearBtn: $("clearBtn"),
+  driveOpenBtn: $("driveOpenBtn"),
+  driveSaveBtn: $("driveSaveBtn"),
   statsPanel: $("statsPanel"),
   statCount: $("statCount"),
   statBefore: $("statBefore"),
@@ -298,6 +301,7 @@ function applyResult(item, msg) {
   item.outUrl = URL.createObjectURL(item.outBlob);
   item.status = "done";
   item.errorMsg = null;
+  item.driveSaved = null; // new bytes — any previous Drive save no longer reflects them
 }
 
 function reprocessAll() {
@@ -444,6 +448,7 @@ function addFiles(fileList) {
     const item = {
       id,
       file,
+      drive: file._drive || null, // Drive origin (id, name, parents) if picked from Drive
       beforeSize: file.size,
       gen: 0,
       queued: false,
@@ -570,17 +575,25 @@ function buildCard(item) {
   dl.textContent = "Download";
   dl.disabled = true;
   dl.addEventListener("click", () => downloadItem(item));
+  let drv = null;
+  if (item.drive) {
+    drv = document.createElement("button");
+    drv.textContent = "Drive";
+    drv.disabled = true;
+    drv.title = "Save the compressed photo back to Google Drive";
+    drv.addEventListener("click", () => driveUI.openSave([item]));
+  }
   const rm = document.createElement("button");
   rm.className = "remove";
   rm.textContent = "Remove";
   rm.addEventListener("click", () => removeItem(item.id));
-  actions.append(dl, rm);
+  actions.append(dl, ...(drv ? [drv] : []), rm);
 
   body.append(name, meta, dims, actions);
   card.append(preview, body);
   el.grid.appendChild(card);
 
-  item.ui = { card, img, spinner, errBox, after, badge, dims, dl };
+  item.ui = { card, img, spinner, errBox, after, badge, dims, dl, drv };
 }
 
 function updateCard(item) {
@@ -633,6 +646,15 @@ function updateCard(item) {
   }
 
   ui.dl.disabled = !item.outBlob;
+  if (ui.drv) {
+    ui.drv.disabled = !item.outBlob;
+    ui.drv.textContent = item.driveSaved ? "Drive ✓" : "Drive";
+    ui.drv.title = item.driveSaved
+      ? item.driveSaved === "replace"
+        ? "Original on Google Drive was replaced with this version"
+        : "Saved to Google Drive as a copy"
+      : "Save the compressed photo back to Google Drive";
+  }
 }
 
 // ---- Stats / chrome / progress ----------------------------------------------
@@ -642,6 +664,8 @@ function updateChrome() {
   el.clearBtn.hidden = !hasItems;
   el.statsPanel.hidden = !hasItems;
   el.dropzone.classList.toggle("compact", hasItems);
+  const anyDrive = Array.from(items.values()).some((it) => it.drive);
+  el.driveSaveBtn.hidden = !anyDrive;
 }
 
 function updateStats() {
@@ -687,6 +711,10 @@ function updateProgress() {
   }
   const anyDone = Array.from(items.values()).some((it) => it.status === "done");
   el.exportBtn.disabled = !(anyDone && pending === 0);
+  const anyDriveDone = Array.from(items.values()).some(
+    (it) => it.drive && it.status === "done"
+  );
+  el.driveSaveBtn.disabled = !(anyDriveDone && pending === 0);
 }
 
 // ---- Export -------------------------------------------------------------------
@@ -1104,6 +1132,22 @@ el.border.addEventListener("input", () => {
 
 el.exportBtn.addEventListener("click", exportZip);
 el.clearBtn.addEventListener("click", clearAll);
+
+// --- Google Drive ---
+const driveUI = initDriveUI({
+  toast,
+  fmtBytes,
+  outName,
+  onPicked: addFiles,
+  onItemSaved: updateCard,
+});
+el.driveOpenBtn.addEventListener("click", (e) => {
+  e.stopPropagation(); // the surrounding dropzone opens the file picker on click
+  driveUI.openPicker();
+});
+el.driveSaveBtn.addEventListener("click", () => {
+  driveUI.openSave(Array.from(items.values()).filter((it) => it.drive && it.outBlob));
+});
 
 // --- comparison dialog wiring ---
 el.lbClose.addEventListener("click", closeCompare);

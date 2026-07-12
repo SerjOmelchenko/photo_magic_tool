@@ -6,7 +6,8 @@ the clipboard), squeeze them with best-in-class codecs, compare before and
 after down to the pixel, and export everything as a `.zip`.
 
 **100% private.** No uploads, no server, no third-party requests. Every
-byte stays on your machine.
+byte stays on your machine. (The optional Google Drive integration talks
+to Google's API directly from your browser — see below.)
 
 ## Compression
 
@@ -31,6 +32,34 @@ byte stays on your machine.
   stepped downscaling; the biggest single lever for large photos.
 - **Formats** — Auto (keep each photo's format), **Smallest** (encodes both
   WebP and JPEG, keeps the smaller), WebP, JPEG, or lossless PNG.
+
+## Google Drive integration
+
+Compress photos that live in Google Drive without ever routing them
+through a server:
+
+- **Add from Google Drive** (in the dropzone) opens a picker that lists
+  every JPEG/PNG/WebP in your Drive with thumbnails, dimensions and file
+  sizes — search by name, select any subset (running total shown), and
+  they're downloaded straight into the browser for compression.
+- Compressed results can be **downloaded**, **saved back to Drive as
+  copies** (`photo-squeezed.jpg` next to each original) or used to
+  **replace the originals** (previous content stays in Drive's version
+  history, typically 30 days). Per photo via the card's *Drive* button,
+  or in bulk via *Save to Drive* in the top bar.
+- **Nothing hardcoded, nothing stored server-side.** There is no
+  PixSqueeze backend: you bring your own free Google OAuth **Client ID**
+  (a public identifier, not a secret — the picker walks you through
+  creating one in the Google Cloud console). It's kept in `localStorage`
+  only. The OAuth access token lives in memory only, so every visit
+  starts with a fresh Google sign-in popup, and all Drive bytes flow
+  browser ↔ `googleapis.com` directly.
+
+Setup (once): create a Google Cloud project → enable the **Google Drive
+API** → configure the OAuth consent screen (add yourself as a test user)
+→ create an *OAuth client ID* of type *Web application* with your site's
+origin (e.g. `https://<user>.github.io`) in *Authorized JavaScript
+origins* → paste the Client ID into the picker.
 
 ## Guided, transparent UX
 
@@ -111,6 +140,8 @@ css/styles.css           # styling (dark, minimal UI)
 js/app.js                # UI, state, queue & orchestration
 js/pipeline.js           # compression pipeline: SSIM smart mode, codecs, geometry
 js/worker.js             # Web Worker wrapper around the pipeline
+js/drive.js              # Google Drive REST client (browser-only OAuth, no server)
+js/drive-ui.js           # Drive photo picker & save-back dialogs
 js/vendor/jszip.min.js   # vendored JSZip 3.10.1 (zip export)
 js/vendor/jsquash/       # vendored MozJPEG + oxipng WASM codecs (Apache-2.0)
 fonts/                   # self-hosted Inter (OFL)
