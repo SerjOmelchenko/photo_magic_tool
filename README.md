@@ -38,28 +38,34 @@ to Google's API directly from your browser — see below.)
 Compress photos that live in Google Drive without ever routing them
 through a server:
 
-- **Add from Google Drive** (in the dropzone) opens a picker that lists
-  every JPEG/PNG/WebP in your Drive with thumbnails, dimensions and file
-  sizes — search by name, select any subset (running total shown), and
-  they're downloaded straight into the browser for compression.
+- **Add from Google Drive** (in the dropzone) — one click opens the
+  normal Google sign-in popup, then a picker lists every JPEG/PNG/WebP
+  in your Drive with thumbnails, dimensions and file sizes. Search by
+  name, select any subset (running total shown), and they're downloaded
+  straight into the browser for compression.
 - Compressed results can be **downloaded**, **saved back to Drive as
   copies** (`photo-squeezed.jpg` next to each original) or used to
   **replace the originals** (previous content stays in Drive's version
   history, typically 30 days). Per photo via the card's *Drive* button,
   or in bulk via *Save to Drive* in the top bar.
-- **Nothing hardcoded, nothing stored server-side.** There is no
-  PixSqueeze backend: you bring your own free Google OAuth **Client ID**
-  (a public identifier, not a secret — the picker walks you through
-  creating one in the Google Cloud console). It's kept in `localStorage`
-  only. The OAuth access token lives in memory only, so every visit
-  starts with a fresh Google sign-in popup, and all Drive bytes flow
-  browser ↔ `googleapis.com` directly.
+- **No secrets, nothing stored server-side.** There is no PixSqueeze
+  backend: the OAuth access token lives in memory only, so every visit
+  starts with a fresh Google sign-in, and all Drive bytes flow
+  browser ↔ `googleapis.com` directly. Nothing about your Drive is
+  persisted anywhere.
 
-Setup (once): create a Google Cloud project → enable the **Google Drive
-API** → configure the OAuth consent screen (add yourself as a test user)
-→ create an *OAuth client ID* of type *Web application* with your site's
-origin (e.g. `https://<user>.github.io`) in *Authorized JavaScript
-origins* → paste the Client ID into the picker.
+**Setup — once per deployment, by the site owner** (end users never see
+this): Google requires apps that access Drive to identify themselves
+with an OAuth **Client ID** — a public identifier, not a secret, so it's
+safe to commit. Create a Google Cloud project → enable the **Google
+Drive API** → configure & publish the OAuth consent screen → create an
+*OAuth client ID* of type *Web application* with your site's origin
+(e.g. `https://<user>.github.io`, plus `http://localhost:8000` for local
+dev) in *Authorized JavaScript origins* → paste it into
+[`js/drive-config.js`](js/drive-config.js). From then on visitors just
+click *add from Google Drive* and sign in. (If no Client ID is
+configured, the picker falls back to letting each user paste their own,
+kept in their browser's `localStorage`.)
 
 ## Guided, transparent UX
 
@@ -142,6 +148,7 @@ js/pipeline.js           # compression pipeline: SSIM smart mode, codecs, geomet
 js/worker.js             # Web Worker wrapper around the pipeline
 js/drive.js              # Google Drive REST client (browser-only OAuth, no server)
 js/drive-ui.js           # Drive photo picker & save-back dialogs
+js/drive-config.js       # site owner's OAuth Client ID (public, set once)
 js/vendor/jszip.min.js   # vendored JSZip 3.10.1 (zip export)
 js/vendor/jsquash/       # vendored MozJPEG + oxipng WASM codecs (Apache-2.0)
 fonts/                   # self-hosted Inter (OFL)

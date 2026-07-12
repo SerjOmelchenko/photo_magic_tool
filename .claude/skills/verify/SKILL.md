@@ -36,9 +36,13 @@ Fully testable offline by mocking Google with `page.route`:
   `https://www.googleapis.com/upload/drive/v3/files*` (POST copy /
   PATCH replace) → fulfill with JSON / PNG bytes; capture the multipart
   meta part to assert names and parents.
-- Client ID lives in `localStorage` key `pixsqueeze-gdrive-client-id`;
-  the token is memory-only, so a reload must land back on the sign-in
-  view.
+- The Client ID normally comes from `js/drive-config.js` (set by the
+  site owner). To test the one-click flow, intercept `**/js/drive-config.js`
+  and fulfill with `export const DRIVE_CLIENT_ID = "x.apps.googleusercontent.com";`.
+  Without it, the picker falls back to a bring-your-own-ID setup view
+  (per-browser override in `localStorage` key `pixsqueeze-gdrive-client-id`).
+  The token is memory-only, so after a reload one click must re-trigger
+  sign-in.
 - Native `confirm()` guards "Replace originals" — handle `page.once("dialog", d => d.accept())`.
 
 Flows worth driving: setup → sign-in → list/search/select → add;
