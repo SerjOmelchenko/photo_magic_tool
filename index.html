@@ -20,6 +20,7 @@
     </div>
     <div class="topbar-actions">
       <button id="clearBtn" class="btn btn-ghost" hidden>Clear all</button>
+      <button id="driveSaveBtn" class="btn btn-ghost" hidden>Save to Drive</button>
       <button id="exportBtn" class="btn btn-primary" hidden>Export all (.zip)</button>
     </div>
   </header>
@@ -139,7 +140,7 @@
         <div class="dz-inner">
           <div class="dz-icon" aria-hidden="true">»«</div>
           <p class="dz-title">Drop photos to compress</p>
-          <p class="dz-sub">or <button id="browseBtn" class="linkbtn">browse your files</button> — folders and clipboard paste work too</p>
+          <p class="dz-sub">or <button id="browseBtn" class="linkbtn">browse your files</button> · <button id="driveOpenBtn" class="linkbtn">add from Google&nbsp;Drive</button> — folders and clipboard paste work too</p>
           <ol class="dz-steps" aria-label="How it works">
             <li><span class="step-n">1</span> Add photos</li>
             <li><span class="step-n">2</span> Pick a compression style</li>
@@ -205,6 +206,91 @@
         </div>
         <div class="hint cmp-hint" id="cmpHint"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- Google Drive photo picker -->
+  <div id="driveModal" class="lightbox" role="dialog" aria-modal="true" aria-label="Google Drive photos" hidden>
+    <div class="drive-panel">
+      <header class="drive-head">
+        <h2><span class="drive-glyph" aria-hidden="true">▲</span> Google Drive</h2>
+        <button id="driveClose" class="drive-close" aria-label="Close Google Drive">✕</button>
+      </header>
+
+      <!-- One-time setup: the user brings their own OAuth Client ID -->
+      <section class="drive-view drive-setup" id="driveSetup" hidden>
+        <p>
+          PixSqueeze talks to Google Drive <strong>directly from your browser</strong> — there is no
+          PixSqueeze server and none of your Drive data is stored anywhere. Because of that, you bring
+          your own free Google OAuth Client ID (a public identifier, not a secret). It's saved only in
+          this browser.
+        </p>
+        <ol class="drive-steps">
+          <li>Open <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a> and create (or pick) a project.</li>
+          <li>In <em>APIs &amp; Services → Library</em>, enable the <strong>Google Drive API</strong>.</li>
+          <li>In <em>APIs &amp; Services → OAuth consent screen</em>, configure the app and add yourself as a test user.</li>
+          <li>In <em>Credentials</em>, create an <strong>OAuth client ID</strong> of type <em>Web application</em> and add
+            <code id="driveOrigin"></code> to <em>Authorized JavaScript origins</em>.</li>
+          <li>Paste the Client ID below.</li>
+        </ol>
+        <div class="drive-id-row">
+          <input type="text" id="driveClientId" placeholder="123456789-abc…apps.googleusercontent.com"
+                 autocomplete="off" spellcheck="false" aria-label="Google OAuth Client ID" />
+          <button id="driveSaveClientId" class="btn btn-primary">Save &amp; continue</button>
+        </div>
+      </section>
+
+      <!-- Sign in (every visit — the token is never stored) -->
+      <section class="drive-view drive-auth" id="driveAuth" hidden>
+        <p>
+          Sign in with Google to browse your Drive photos. The sign-in happens in a Google popup;
+          PixSqueeze only receives a temporary access token that is kept in memory and forgotten when
+          you close this tab.
+        </p>
+        <button id="driveSignIn" class="btn btn-primary">Sign in with Google</button>
+        <button id="driveChangeId" class="linkbtn">Use a different Client ID</button>
+      </section>
+
+      <!-- Photo browser -->
+      <section class="drive-view drive-browser" id="driveBrowser" hidden>
+        <div class="drive-toolbar">
+          <input type="search" id="driveSearch" placeholder="Search photos by name…" aria-label="Search Drive photos" />
+          <button id="driveSelectAll" class="btn btn-ghost btn-sm">Select all</button>
+          <button id="driveSignOut" class="btn btn-ghost btn-sm">Sign out</button>
+        </div>
+        <div class="drive-list" id="driveList" role="listbox" aria-label="Drive photos" aria-multiselectable="true"></div>
+        <button id="driveMore" class="btn btn-ghost drive-more" hidden>Load more</button>
+        <footer class="drive-foot">
+          <span id="driveCount" class="drive-count">Nothing selected</span>
+          <button id="driveAddSelected" class="btn btn-primary" disabled>Add selected</button>
+        </footer>
+      </section>
+
+      <div class="drive-status" id="driveStatus" hidden></div>
+    </div>
+  </div>
+
+  <!-- Save back to Google Drive -->
+  <div id="driveSaveModal" class="lightbox" role="dialog" aria-modal="true" aria-label="Save to Google Drive" hidden>
+    <div class="drive-panel drive-save-panel">
+      <header class="drive-head">
+        <h2><span class="drive-glyph" aria-hidden="true">▲</span> Save to Google Drive</h2>
+        <button id="driveSaveClose" class="drive-close" aria-label="Close save dialog">✕</button>
+      </header>
+      <p class="drive-save-info" id="driveSaveInfo"></p>
+      <div class="drive-save-opts">
+        <button id="driveSaveCopy" class="drive-opt">
+          <strong>Save as copies</strong>
+          <small>Originals stay untouched — each compressed photo is saved next to its original as
+          “name<b>-squeezed</b>.jpg”.</small>
+        </button>
+        <button id="driveSaveReplace" class="drive-opt danger">
+          <strong>Replace originals</strong>
+          <small>Overwrites the original files on Drive with the compressed versions. Previous content
+          remains in Drive's version history (typically 30 days).</small>
+        </button>
+      </div>
+      <div class="drive-status" id="driveSaveStatus" hidden></div>
     </div>
   </div>
 
